@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Users Collection ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt']) &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 150 &&
+        data.displayName is string && data.displayName.size() <= 100 &&
+        (!data.keys().hasAll(['photoURL']) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.createdAt is string && data.createdAt.size() <= 30;
+    }
+
+    match /users/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && isValidUserProfile(request.resource.data) && request.resource.data.uid == userId;
+      allow update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && isValidUserProfile(request.resource.data) && request.resource.data.uid == resource.data.uid && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Appointments Collection ---
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['id', 'userId', 'patientName', 'patientEmail', 'patientPhone', 'serviceTitle', 'doctorName', 'date', 'time', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'patientName', 'patientEmail', 'patientPhone', 'serviceTitle', 'doctorName', 'date', 'time', 'notes', 'status', 'createdAt']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.patientName is string && data.patientName.size() <= 100 &&
+        data.patientEmail is string && data.patientEmail.size() <= 150 &&
+        data.patientPhone is string && data.patientPhone.size() <= 50 &&
+        data.serviceTitle is string && data.serviceTitle.size() <= 200 &&
+        data.doctorName is string && data.doctorName.size() <= 100 &&
+        data.date is string && data.date.size() <= 30 &&
+        data.time is string && data.time.size() <= 30 &&
+        (!data.keys().hasAll(['notes']) || (data.notes is string && data.notes.size() <= 1000)) &&
+        data.status in ['confirmed', 'completed', 'cancelled'] &&
+        data.createdAt is string && data.createdAt.size() <= 30;
+    }
+
+    match /appointments/{appointmentId} {
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(appointmentId) && isValidAppointment(request.resource.data) && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(appointmentId) && isValidAppointment(request.resource.data) && request.resource.data.userId == resource.data.userId && request.resource.data.userId == request.auth.uid && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // --- Reviews Collection ---
+    function isValidReview(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'role', 'rating', 'comment', 'treatment', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'name', 'role', 'rating', 'comment', 'treatment', 'createdAt']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() <= 100 &&
+        data.role is string && data.role.size() <= 100 &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() <= 1000 &&
+        data.treatment is string && data.treatment.size() <= 100 &&
+        data.createdAt is string && data.createdAt.size() <= 30;
+    }
+
+    match /reviews/{reviewId} {
+      allow list: if true; // Public reviews gallery
+      allow get: if true;
+      allow create: if isSignedIn() && isValidId(reviewId) && isValidReview(request.resource.data) && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(reviewId) && isValidReview(request.resource.data) && request.resource.data.userId == resource.data.userId && request.resource.data.userId == request.auth.uid && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}
